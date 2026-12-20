@@ -6,6 +6,7 @@ Pornire locală:
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -488,7 +489,8 @@ def render_dashboard() -> None:
     st.title("🚗 Car Price Tracker — Monitorizare Prețuri Auto SH")
 
     st.sidebar.header("Filtre")
-    db_path_str = st.sidebar.text_input("Bază de date SQLite", value=str(DEFAULT_DB_PATH))
+    default_db = os.environ.get("CAR_TRACKER_DB_PATH", str(DEFAULT_DB_PATH))
+    db_path_str = st.sidebar.text_input("Bază de date SQLite", value=default_db)
     db_path = Path(db_path_str)
 
     all_df, histories_by_id = load_dashboard_data(db_path=db_path)

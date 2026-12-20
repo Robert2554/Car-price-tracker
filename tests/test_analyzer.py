@@ -110,7 +110,10 @@ def test_get_best_deals_below_median_and_anomaly_filtering(populated_db: Databas
     raw_by_id = {d["id_extern"]: d for d in raw_deals}
     assert "olx-oct-05" in raw_by_id
     assert raw_by_id["olx-oct-05"]["semnal_km"] == "km_mult_peste_mediana"
-    assert raw_by_id["olx-oct-05"]["diferenta_ajustata_km_pct"] > raw_by_id["olx-oct-05"]["diferenta_fata_de_mediana_pct"]
+    assert (
+        raw_by_id["olx-oct-05"]["diferenta_ajustata_km_pct"]
+        > raw_by_id["olx-oct-05"]["diferenta_fata_de_mediana_pct"]
+    )
 
     # Cu `exclude_km_anomalies=True`, cele mai bune oferte curate sunt cele 3 mașini cu scădere majoră
     clean_deals = get_best_deals(populated_db, top_n=5, max_diff_pct=-5.0, exclude_km_anomalies=True)

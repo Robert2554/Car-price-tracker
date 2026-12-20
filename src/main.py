@@ -11,7 +11,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import signal
 import sys
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -199,7 +202,8 @@ def format_report(
             )
             lines.append(
                 f"     Preț: {deal['pret_eur']:,.0f} EUR vs mediană {deal['mediana_piata_eur']:,.0f} EUR "
-                f"({deal['diferenta_fata_de_mediana_pct']:+.2f}%, economie {deal['economie_fata_de_mediana_eur']:,.0f} EUR) "
+                f"({deal['diferenta_fata_de_mediana_pct']:+.2f}%, "
+                f"economie {deal['economie_fata_de_mediana_eur']:,.0f} EUR) "
                 f"| Ajustat km: {deal['diferenta_ajustata_km_pct']:+.2f}% [{deal['semnal_km']}]"
             )
 
@@ -399,8 +403,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--db",
-        default=str(DEFAULT_DB_PATH),
-        help="Calea către baza de date SQLite (implicit: cars.db).",
+        default=os.environ.get("CAR_TRACKER_DB_PATH", str(DEFAULT_DB_PATH)),
+        help="Calea către baza de date SQLite (implicit: CAR_TRACKER_DB_PATH sau cars.db).",
     )
     parser.add_argument(
         "--source",
@@ -478,11 +482,81 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="text",
         help="Formatul logurilor structurate: text sau json (implicit: text).",
     )
+    parser.add_argument(
+        "--interval-seconds",
+        type=int,
+        default=0,
+        help="Dacă este > 0, rulează periodic pipeline-ul la acest interval în secunde (ex: 21600 = 6h).",
+    )
     return parser
 
 
+def _execute_once(args: argparse.Namespace) -> int:
+    """Execută un singur ciclu complet al pipeline-ului conform argumentelor CLI."""
+    if args.source == "mock":
+        source_name = args.source_name or "mock"
+        if args.run_all_snapshots:
+            for idx, snap in enumerate(("rulare_anterioara", "rulare_curenta")):
+                is_last = idx == 1
+                collector = MockCollector(
+                    json_path=args.input,
+                    snapshot_key=snap,
+                    source_name=f"{source_name}_{snap}",
+                )
+                run_pipeline(
+                    collector=collector,
+                    db_path=args.db,
+                    top_deals=args.top_deals,
+                    exclude_km_anomalies=args.exclude_km_anomalies,
+                    use_km_adjusted=args.use_km_adjusted,
+                    save_report=args.save_report and is_last,
+                    logs_dir=args.logs_dir,
+                    emit_report=is_last,
+                )
+        else:
+            collector = MockCollector(
+                json_path=args.input,
+                snapshot_key=args.snapshot,
+                source_name=source_name,
+            )
+            run_pipeline(
+                collector=collector,
+                db_path=args.db,
+                top_deals=args.top_deals,
+                exclude_km_anomalies=args.exclude_km_anomalies,
+                use_km_adjusted=args.use_km_adjusted,
+                save_report=args.save_report,
+                logs_dir=args.logs_dir,
+                emit_report=True,
+            )
+        return 0
+
+    if not args.urls:
+        logger.error(
+            "Lipsește cel puțin un argument --url pentru sursa 'html'",
+            extra={"fields": {"source": "html"}},
+        )
+        return 2
+
+    with HtmlCollector(
+        source_name=args.source_name or "html",
+        urls=args.urls,
+    ) as collector:
+        run_pipeline(
+            collector=collector,
+            db_path=args.db,
+            top_deals=args.top_deals,
+            exclude_km_anomalies=args.exclude_km_anomalies,
+            use_km_adjusted=args.use_km_adjusted,
+            save_report=args.save_report,
+            logs_dir=args.logs_dir,
+            emit_report=True,
+        )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Punctul principal de execuție CLI."""
+    """Punctul principal de execuție CLI (rulare unică sau periodică cu oprire grațioasă)."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
@@ -492,71 +566,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         log_file=args.log_file,
     )
 
-    try:
-        if args.source == "mock":
-            source_name = args.source_name or "mock"
-            if args.run_all_snapshots:
-                for idx, snap in enumerate(("rulare_anterioara", "rulare_curenta")):
-                    is_last = idx == 1
-                    collector = MockCollector(
-                        json_path=args.input,
-                        snapshot_key=snap,
-                        source_name=f"{source_name}_{snap}",
-                    )
-                    run_pipeline(
-                        collector=collector,
-                        db_path=args.db,
-                        top_deals=args.top_deals,
-                        exclude_km_anomalies=args.exclude_km_anomalies,
-                        use_km_adjusted=args.use_km_adjusted,
-                        save_report=args.save_report and is_last,
-                        logs_dir=args.logs_dir,
-                        emit_report=is_last,
-                    )
-            else:
-                collector = MockCollector(
-                    json_path=args.input,
-                    snapshot_key=args.snapshot,
-                    source_name=source_name,
-                )
-                run_pipeline(
-                    collector=collector,
-                    db_path=args.db,
-                    top_deals=args.top_deals,
-                    exclude_km_anomalies=args.exclude_km_anomalies,
-                    use_km_adjusted=args.use_km_adjusted,
-                    save_report=args.save_report,
-                    logs_dir=args.logs_dir,
-                    emit_report=True,
-                )
-        else:
-            if not args.urls:
-                logger.error(
-                    "Lipsește cel puțin un argument --url pentru sursa 'html'",
-                    extra={"fields": {"source": "html"}},
-                )
-                return 2
-            with HtmlCollector(
-                source_name=args.source_name or "html",
-                urls=args.urls,
-            ) as collector:
-                run_pipeline(
-                    collector=collector,
-                    db_path=args.db,
-                    top_deals=args.top_deals,
-                    exclude_km_anomalies=args.exclude_km_anomalies,
-                    use_km_adjusted=args.use_km_adjusted,
-                    save_report=args.save_report,
-                    logs_dir=args.logs_dir,
-                    emit_report=True,
-                )
-        return 0
-    except CollectorError as exc:
-        logger.error("Eroare de colectare", extra={"fields": {"error": str(exc)}})
-        return 1
-    except Exception:  # noqa: BLE001
-        logger.exception("Eroare neașteptată în pipeline")
-        return 1
+    if args.interval_seconds <= 0:
+        try:
+            return _execute_once(args)
+        except CollectorError as exc:
+            logger.error("Eroare de colectare", extra={"fields": {"error": str(exc)}})
+            return 1
+        except Exception:  # noqa: BLE001
+            logger.exception("Eroare neașteptată în pipeline")
+            return 1
+
+    stop_event = threading.Event()
+
+    def _handle_stop(signum: int, _frame: Any) -> None:
+        logger.info("Semnal de oprire primit; închidere grațioasă", extra={"fields": {"signal": signum}})
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, _handle_stop)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _handle_stop)
+
+    logger.info(
+        "Pornire mod periodic tracker",
+        extra={"fields": {"interval_seconds": args.interval_seconds, "db_path": args.db}},
+    )
+
+    while not stop_event.is_set():
+        try:
+            rc = _execute_once(args)
+            if rc == 2:
+                return rc
+        except CollectorError as exc:
+            logger.error("Eroare de colectare în ciclul periodic", extra={"fields": {"error": str(exc)}})
+        except Exception:  # noqa: BLE001
+            logger.exception("Eroare neașteptată în ciclul periodic")
+
+        logger.info(
+            "Așteptare până la următorul ciclu",
+            extra={"fields": {"sleep_seconds": args.interval_seconds}},
+        )
+        stop_event.wait(args.interval_seconds)
+
+    logger.info("Tracker oprit curat")
+    return 0
 
 
 if __name__ == "__main__":
