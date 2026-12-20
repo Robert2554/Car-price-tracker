@@ -13,6 +13,7 @@ car-price-tracker/
 │   ├── normalizer.py    # Curățare stringuri (preț, km, an, combustibil, cutie) și calcul mediană ±1 an
 │   ├── analyzer.py      # Scăderi de preț, top oferte sub mediană, anomalii de kilometraj
 │   └── main.py          # Pipeline complet, logging structurat și raport terminal / `logs/`
+├── app.py               # Dashboard web local Streamlit conectat la `cars.db`
 ├── tests/
 │   ├── sample_data/
 │   │   └── cars_sample.json  # 15 anunțuri fictive realiste (2 rulări succesive)
@@ -20,7 +21,8 @@ car-price-tracker/
 │   ├── test_database.py
 │   ├── test_normalizer.py
 │   ├── test_analyzer.py
-│   └── test_main.py
+│   ├── test_main.py
+│   └── test_app.py
 └── pyproject.toml
 ```
 
@@ -30,6 +32,12 @@ car-price-tracker/
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\pytest.exe
+```
+
+## Rulare dashboard web local (Streamlit)
+
+```powershell
+.\.venv\Scripts\streamlit.exe run app.py
 ```
 
 ## Rulare pipeline offline (demo complet)
