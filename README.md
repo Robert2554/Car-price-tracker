@@ -2,7 +2,7 @@
 
 A local-first, containerized Python data pipeline and interactive analytics dashboard that tracks used-car listings over time, detects genuine price drops, and highlights deals priced below the market median.
 
-Built as a self-contained DevOps and Data Engineering portfolio project using **Python 3.12**, **SQLite**, **Streamlit**, **Altair**, **Docker Compose**, and **GitHub Actions CI** — with zero cloud vendor lock-in.
+Built as a self-contained DevOps and Data Engineering portfolio project using **Python 3.12**, **SQLite**, **Streamlit**, **Altair**, and **Docker Compose** — with zero cloud vendor lock-in.
 
 ---
 
@@ -194,7 +194,6 @@ python3 -m venv .venv
 
 ```text
 car-price-tracker/
-├── .github/workflows/ci.yml           # CI pipeline: Ruff lint -> Pytest -> Docker build & non-root check
 ├── docs/
 │   ├── dashboardupdated.png           # Dashboard overview screenshot
 │   └── chartsupdated.png              # Price history & km-vs-price scatter screenshot
@@ -221,4 +220,4 @@ car-price-tracker/
 - **Time-Series Schema (`listings` + `price_history`)**: Separating current listing metadata (`listings`) from append-only price snapshots (`price_history`) keeps dashboard filters fast while preserving full price history per vehicle.
 - **Comparable Market Median (`brand + model + year ±1`)**: Means are easily distorted by high-trim variants or extreme outliers. Grouping comparable cars by canonicalized `brand`, `model`, and `year ±1` and taking the **median** produces a reliable market benchmark. Combining this with a mileage-adjusted score and leave-one-out peer KM anomaly detection (`detect_km_anomalies`) prevents 395,000 km fleet cars or 18,000 km typo listings from skewing deal rankings.
 - **Resilient & Polite HTTP Collection**: `HtmlCollector` enforces explicit timeouts, retries transient network errors and `429`/`5xx` responses with **exponential backoff** (respecting `Retry-After` headers while failing fast on permanent `4xx` errors), sends an explicit `User-Agent`, applies a configurable rate-limit pause between requests, and checks `robots.txt` per host.
-- **Container & CI Hygiene**: Operational logs are structured (`text` key-value or `json` lines) with zero bare `print()` calls. The Docker image runs under a non-root user on `python:3.12-slim` with container healthchecks, and GitHub Actions automatically validates `ruff check .`, `pytest`, and `docker build` on every push and pull request to `main`.
+- **Container & Code Hygiene**: Operational logs are structured (`text` key-value or `json` lines) with zero bare `print()` calls. The Docker image runs under a non-root user on `python:3.12-slim` with container healthchecks, and code quality is verified locally with `ruff check .` and `pytest`.
