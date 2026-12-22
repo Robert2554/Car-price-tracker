@@ -80,8 +80,8 @@ def test_detail_charts_data_and_altair_specs(dashboard_db: Path):
 
     scatter_df, median_val = build_comparable_scatter_df(df, selected_listing_id=golf_id, year_tolerance=1)
     assert len(scatter_df) == 5
-    assert (scatter_df["categorie"] == "Mașina selectată").sum() == 1
-    assert (scatter_df["categorie"] == "Mașini similare").sum() == 4
+    assert (scatter_df["categorie"] == "Selected car").sum() == 1
+    assert (scatter_df["categorie"] == "Comparable cars").sum() == 4
     assert median_val == pytest.approx(15200.0)
 
     scatter_chart = create_km_price_scatter_chart(scatter_df, median_price_eur=median_val)
@@ -106,7 +106,7 @@ def test_streamlit_apptest_renders_and_toggles_price_drops(dashboard_db: Path):
     assert at.metric[3].value == "4"
 
     # Activăm toggle-ul "Doar mașini cu scădere de preț"
-    drop_toggle = next(t for t in at.sidebar.toggle if t.label == "Doar mașini cu scădere de preț")
+    drop_toggle = next(t for t in at.sidebar.toggle if t.label == "Price drops only")
     drop_toggle.set_value(True).run(timeout=15)
     assert not at.exception
     assert at.metric[0].value == "4"

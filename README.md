@@ -21,11 +21,11 @@ Tracking used-car markets manually is tedious and error-prone:
 
 ### Main Dashboard View (Filters, KPIs & Sortable Listings Table)
 
-![Main Dashboard View](docs/dashboard.png)
+![Main Dashboard View](docs/dashboardupdated.png)
 
 ### Listing Detail View (Price History & Comparable `km vs. price` Scatter Plot)
 
-![Price Evolution and Comparable Scatter Plot](docs/charts.png)
+![Price Evolution and Comparable Scatter Plot](docs/chartsupdated.png)
 
 ---
 
@@ -196,8 +196,8 @@ python3 -m venv .venv
 car-price-tracker/
 ├── .github/workflows/ci.yml           # CI pipeline: Ruff lint -> Pytest -> Docker build & non-root check
 ├── docs/
-│   ├── dashboard.png                  # Dashboard overview screenshot
-│   └── charts.png                     # Price history & km-vs-price scatter screenshot
+│   ├── dashboardupdated.png           # Dashboard overview screenshot
+│   └── chartsupdated.png              # Price history & km-vs-price scatter screenshot
 ├── src/
 │   ├── collector.py                   # BaseCollector, MockCollector (offline JSON), HtmlCollector (requests + BS4)
 │   ├── normalizer.py                  # String cleaning, peer grouping, and KM-adjusted median pricing

@@ -27,6 +27,79 @@ from src.normalizer import (
 
 DEFAULT_SAMPLE_JSON = Path("tests/sample_data/cars_sample.json")
 
+FUEL_LABELS_EN: dict[str, str] = {
+    "Diesel": "Diesel",
+    "Benzină": "Petrol",
+    "Hibrid": "Hybrid",
+    "Benzină + GPL": "Petrol + LPG",
+    "Electric": "Electric",
+    "Unknown": "Unknown",
+}
+
+TRANSMISSION_LABELS_EN: dict[str, str] = {
+    "Automată": "Automatic",
+    "Manuală": "Manual",
+    "Unknown": "Unknown",
+}
+
+KM_SIGNAL_LABELS_EN: dict[str, str] = {
+    "km_normali": "Normal mileage",
+    "km_sub_mediana": "Below median km",
+    "km_mult_peste_mediana": "Well above median km",
+    "km_necunoscut": "Unknown mileage",
+    "comparabile_insuficiente": "Insufficient comparables",
+}
+
+
+def _display_fuel(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "Unknown"
+    text = str(value)
+    return FUEL_LABELS_EN.get(text, text)
+
+
+def _display_transmission(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "Unknown"
+    text = str(value)
+    return TRANSMISSION_LABELS_EN.get(text, text)
+
+
+def _display_km_signal(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return "N/A"
+    text = str(value)
+    return KM_SIGNAL_LABELS_EN.get(text, text)
+
+
+def _format_anomaly_reason_en(anomaly: dict[str, Any] | None) -> str | None:
+    if anomaly is None:
+        return None
+    anomaly_type = anomaly.get("tip_anomalie")
+    km = anomaly.get("km")
+    peer_mean = anomaly.get("medie_km_grup")
+    year = anomaly.get("an_fabricatie")
+
+    if km is not None and peer_mean is not None:
+        if anomaly_type == "km_neobisnuit_de_mici":
+            return (
+                f"Unusually low mileage ({int(km):,} km vs. group average "
+                f"{int(round(float(peer_mean))):,} km; possible typo or odometer rollback)."
+            )
+        if anomaly_type == "km_neobisnuit_de_mari":
+            return (
+                f"Unusually high mileage ({int(km):,} km vs. group average "
+                f"{int(round(float(peer_mean))):,} km; possible fleet/taxi vehicle or heavy wear)."
+            )
+
+    if km is not None and year is not None:
+        if anomaly_type == "km_neobisnuit_de_mici":
+            return f"Extremely low annual mileage ({int(km):,} km for a {year} car)."
+        if anomaly_type == "km_neobisnuit_de_mari":
+            return f"Extremely high annual mileage ({int(km):,} km for a {year} car)."
+
+    return str(anomaly.get("motiv") or "Mileage anomaly detected.")
+
 
 def parse_iso_datetime(value: str | None) -> datetime | None:
     """Parsează un timestamp ISO-8601 în `datetime` cu fus orar UTC."""
@@ -112,16 +185,16 @@ def load_dashboard_data(
                 "listing_id": listing_id,
                 "id_extern": listing["id_extern"],
                 "titlu": listing["titlu"],
-                "marca": listing.get("marca") or "Necunoscută",
-                "model": listing.get("model") or "Necunoscut",
+                "marca": listing.get("marca") or "Unknown",
+                "model": listing.get("model") or "Unknown",
                 "an_fabricatie": listing.get("an_fabricatie"),
                 "km": listing.get("km"),
                 "pret_eur": pret_eur,
                 "moneda": moneda,
-                "combustibil": listing.get("combustibil") or "Necunoscut",
-                "cutie_viteze": listing.get("cutie_viteze") or "Necunoscută",
+                "combustibil": listing.get("combustibil") or "Unknown",
+                "cutie_viteze": listing.get("cutie_viteze") or "Unknown",
                 "oras": listing.get("oras") or "N/A",
-                "sursa": listing.get("sursa") or "necunoscut",
+                "sursa": listing.get("sursa") or "unknown",
                 "url": listing.get("url") or "",
                 "data_prima_aparitie": listing.get("data_prima_aparitie"),
                 "ultima_verificare": listing.get("ultima_verificare"),
@@ -137,7 +210,7 @@ def load_dashboard_data(
                 "semnal_km": ref.km_signal,
                 "numar_comparabile": ref.comparables_count,
                 "anomalie_km": anomaly["tip_anomalie"] if anomaly is not None else None,
-                "motiv_anomalie": anomaly["motiv"] if anomaly is not None else None,
+                "motiv_anomalie": _format_anomaly_reason_en(anomaly),
             }
         )
 
@@ -304,7 +377,7 @@ def build_comparable_scatter_df(
                 "pret_eur": float(item["pret"]),
                 "oras": item["oras"],
                 "sursa": item["sursa"],
-                "categorie": "Mașina selectată" if is_selected else "Mașini similare",
+                "categorie": "Selected car" if is_selected else "Comparable cars",
             }
         )
 
@@ -325,15 +398,15 @@ def create_price_history_chart(history_df: pd.DataFrame) -> alt.Chart:
     y_domain = [max(0.0, min_p - padding), max_p + padding]
 
     base = alt.Chart(history_df).encode(
-        x=alt.X("data:T", title="Dată înregistrare", axis=alt.Axis(format="%d %b %Y")),
+        x=alt.X("data:T", title="Recorded date", axis=alt.Axis(format="%d %b %Y")),
         y=alt.Y(
             "pret_eur:Q",
-            title="Preț (EUR)",
+            title="Price (EUR)",
             scale=alt.Scale(domain=y_domain),
         ),
         tooltip=[
-            alt.Tooltip("data_label:N", title="Dată"),
-            alt.Tooltip("pret_eur:Q", title="Preț (EUR)", format=",.0f"),
+            alt.Tooltip("data_label:N", title="Date"),
+            alt.Tooltip("pret_eur:Q", title="Price (EUR)", format=",.0f"),
         ],
     )
 
@@ -347,8 +420,8 @@ def create_km_price_scatter_chart(
     median_price_eur: float | None = None,
 ) -> alt.Chart:
     """Construiește graficul scatter `km vs. preț` cu mașina selectată evidențiată."""
-    peers = scatter_df.loc[scatter_df["categorie"] == "Mașini similare"]
-    selected = scatter_df.loc[scatter_df["categorie"] == "Mașina selectată"]
+    peers = scatter_df.loc[scatter_df["categorie"] == "Comparable cars"]
+    selected = scatter_df.loc[scatter_df["categorie"] == "Selected car"]
 
     min_p = float(scatter_df["pret_eur"].min())
     max_p = float(scatter_df["pret_eur"].max())
@@ -356,12 +429,12 @@ def create_km_price_scatter_chart(
     y_scale = alt.Scale(domain=[max(0.0, min_p - pad_p), max_p + pad_p])
 
     tooltip_fields = [
-        alt.Tooltip("titlu:N", title="Anunț"),
-        alt.Tooltip("an_fabricatie:O", title="An"),
-        alt.Tooltip("km:Q", title="Kilometraj", format=",.0f"),
-        alt.Tooltip("pret_eur:Q", title="Preț (EUR)", format=",.0f"),
-        alt.Tooltip("oras:N", title="Oraș"),
-        alt.Tooltip("sursa:N", title="Sursă"),
+        alt.Tooltip("titlu:N", title="Listing"),
+        alt.Tooltip("an_fabricatie:O", title="Year"),
+        alt.Tooltip("km:Q", title="Mileage", format=",.0f"),
+        alt.Tooltip("pret_eur:Q", title="Price (EUR)", format=",.0f"),
+        alt.Tooltip("oras:N", title="City"),
+        alt.Tooltip("sursa:N", title="Source"),
     ]
 
     layers: list[alt.Chart] = []
@@ -373,7 +446,7 @@ def create_km_price_scatter_chart(
             .mark_rule(color="#2a9d8f", strokeDash=[6, 4], strokeWidth=2)
             .encode(
                 y=alt.Y("mediana:Q", scale=y_scale),
-                tooltip=[alt.Tooltip("mediana:Q", title="Mediană piață (EUR)", format=",.0f")],
+                tooltip=[alt.Tooltip("mediana:Q", title="Market median (EUR)", format=",.0f")],
             )
         )
         layers.append(median_rule)
@@ -383,13 +456,13 @@ def create_km_price_scatter_chart(
             alt.Chart(peers)
             .mark_circle(size=95, opacity=0.75)
             .encode(
-                x=alt.X("km:Q", title="Kilometraj (km)", axis=alt.Axis(format=",.0f")),
-                y=alt.Y("pret_eur:Q", title="Preț (EUR)", scale=y_scale),
+                x=alt.X("km:Q", title="Mileage (km)", axis=alt.Axis(format=",.0f")),
+                y=alt.Y("pret_eur:Q", title="Price (EUR)", scale=y_scale),
                 color=alt.Color(
                     "categorie:N",
-                    title="Legendă",
+                    title="Legend",
                     scale=alt.Scale(
-                        domain=["Mașini similare", "Mașina selectată"],
+                        domain=["Comparable cars", "Selected car"],
                         range=["#457b9d", "#e63946"],
                     ),
                 ),
@@ -403,13 +476,13 @@ def create_km_price_scatter_chart(
             alt.Chart(selected)
             .mark_point(shape="diamond", size=240, filled=True, stroke="white", strokeWidth=1.5)
             .encode(
-                x=alt.X("km:Q", title="Kilometraj (km)", axis=alt.Axis(format=",.0f")),
-                y=alt.Y("pret_eur:Q", title="Preț (EUR)", scale=y_scale),
+                x=alt.X("km:Q", title="Mileage (km)", axis=alt.Axis(format=",.0f")),
+                y=alt.Y("pret_eur:Q", title="Price (EUR)", scale=y_scale),
                 color=alt.Color(
                     "categorie:N",
-                    title="Legendă",
+                    title="Legend",
                     scale=alt.Scale(
-                        domain=["Mașini similare", "Mașina selectată"],
+                        domain=["Comparable cars", "Selected car"],
                         range=["#457b9d", "#e63946"],
                     ),
                 ),
@@ -442,10 +515,10 @@ def _style_table(display_df: pd.DataFrame) -> Any:
         return ""
 
     styler = display_df.style
-    if "Față de mediană (%)" in display_df.columns:
-        styler = styler.map(highlight_median_diff, subset=["Față de mediană (%)"])
-    if "Scădere preț" in display_df.columns:
-        styler = styler.map(highlight_drop, subset=["Scădere preț"])
+    if "vs. Median (%)" in display_df.columns:
+        styler = styler.map(highlight_median_diff, subset=["vs. Median (%)"])
+    if "Price drop" in display_df.columns:
+        styler = styler.map(highlight_drop, subset=["Price drop"])
     return styler
 
 
@@ -461,7 +534,7 @@ def _safe_int_range_slider(
     min_val = int(clean.min())
     max_val = int(clean.max())
     if min_val == max_val:
-        st.sidebar.caption(f"{label}: {min_val:,} (valoare unică)".replace(",", "."))
+        st.sidebar.caption(f"{label}: {min_val:,} (single value)".replace(",", "."))
         return (min_val, max_val)
     return st.sidebar.slider(label, min_value=min_val, max_value=max_val, value=(min_val, max_val), step=step)
 
@@ -486,52 +559,54 @@ def render_dashboard() -> None:
         layout="wide",
     )
 
-    st.title("🚗 Car Price Tracker — Monitorizare Prețuri Auto SH")
+    st.title("🚗 Car Price Tracker — Used Car Price Monitoring")
 
-    st.sidebar.header("Filtre")
+    st.sidebar.header("Filters")
     default_db = os.environ.get("CAR_TRACKER_DB_PATH", str(DEFAULT_DB_PATH))
-    db_path_str = st.sidebar.text_input("Bază de date SQLite", value=default_db)
+    db_path_str = st.sidebar.text_input("SQLite Database", value=default_db)
     db_path = Path(db_path_str)
 
     all_df, histories_by_id = load_dashboard_data(db_path=db_path)
 
     if all_df.empty:
         st.warning(
-            f"Nu am găsit anunțuri active în `{db_path}`. "
-            "Rulează `python -m src.main --run-all-snapshots` sau încarcă datele demo mai jos."
+            f"No active listings found in `{db_path}`. "
+            "Run `python -m src.main --run-all-snapshots` or load the demo data below."
         )
-        if DEFAULT_SAMPLE_JSON.exists() and st.button("Încarcă cele 15 anunțuri demo în cars.db"):
+        if DEFAULT_SAMPLE_JSON.exists() and st.button("Load 15 demo listings into cars.db"):
             _seed_demo_database(db_path)
             st.rerun()
         return
 
     # --- Filtre bară laterală ---
     all_brands = sorted(all_df["marca"].dropna().unique().tolist())
-    selected_brands = st.sidebar.multiselect("Marcă", options=all_brands, default=[])
+    selected_brands = st.sidebar.multiselect("Brand", options=all_brands, default=[])
 
     model_source = all_df.loc[all_df["marca"].isin(selected_brands)] if selected_brands else all_df
     available_models = sorted(model_source["model"].dropna().unique().tolist())
     selected_models = st.sidebar.multiselect("Model", options=available_models, default=[])
 
-    selected_years = _safe_int_range_slider("Interval an fabricație", all_df["an_fabricatie"], step=1)
-    selected_km = _safe_int_range_slider("Interval km", all_df["km"], step=5000)
+    selected_years = _safe_int_range_slider("Year range", all_df["an_fabricatie"], step=1)
+    selected_km = _safe_int_range_slider("Mileage range (km)", all_df["km"], step=5000)
 
     all_fuels = sorted(all_df["combustibil"].dropna().unique().tolist())
-    selected_fuels = st.sidebar.multiselect("Combustibil", options=all_fuels, default=[])
+    selected_fuels = st.sidebar.multiselect(
+        "Fuel type", options=all_fuels, default=[], format_func=_display_fuel
+    )
 
     all_transmissions = sorted(all_df["cutie_viteze"].dropna().unique().tolist())
     selected_transmissions = st.sidebar.multiselect(
-        "Cutie de viteze", options=all_transmissions, default=[]
+        "Transmission", options=all_transmissions, default=[], format_func=_display_transmission
     )
 
-    selected_prices = _safe_int_range_slider("Interval preț (EUR)", all_df["pret_eur"], step=500)
+    selected_prices = _safe_int_range_slider("Price range (EUR)", all_df["pret_eur"], step=500)
 
     all_sources = sorted(all_df["sursa"].dropna().unique().tolist())
-    selected_sources = st.sidebar.multiselect("Sursă", options=all_sources, default=[])
+    selected_sources = st.sidebar.multiselect("Source", options=all_sources, default=[])
 
     st.sidebar.divider()
-    only_price_drops = st.sidebar.toggle("Doar mașini cu scădere de preț", value=False)
-    exclude_km_anomalies = st.sidebar.toggle("Exclude anomalii de km", value=False)
+    only_price_drops = st.sidebar.toggle("Price drops only", value=False)
+    exclude_km_anomalies = st.sidebar.toggle("Exclude mileage anomalies", value=False)
 
     filtered_df = apply_filters(
         all_df,
@@ -551,43 +626,43 @@ def render_dashboard() -> None:
     kpis = compute_kpis(filtered_df)
     kpi1, kpi2, kpi3, kpi4 = st.columns(4)
     kpi1.metric(
-        "Anunțuri active",
+        "Active listings",
         f"{kpis['total_active']}",
-        delta=f"din {len(all_df)} total" if len(filtered_df) != len(all_df) else "toate active",
+        delta=f"of {len(all_df)} total" if len(filtered_df) != len(all_df) else "all active",
         delta_color="off",
     )
-    kpi2.metric("Preț median (filtru curent)", format_eur(kpis["median_price_eur"]))
-    kpi3.metric("Kilometraj mediu", format_km(kpis["avg_km"]))
-    kpi4.metric("Reduceri în ultimele 7 zile", f"{kpis['recent_price_drops_7d']}")
+    kpi2.metric("Median price (current filter)", format_eur(kpis["median_price_eur"]))
+    kpi3.metric("Average mileage", format_km(kpis["avg_km"]))
+    kpi4.metric("Price drops (last 7 days)", f"{kpis['recent_price_drops_7d']}")
 
     if filtered_df.empty:
-        st.info("Niciun anunț nu corespunde filtrelor selectate. Relaxează filtrele din bara laterală.")
+        st.info("No listings match the selected filters. Relax the filters in the sidebar.")
         return
 
     # --- 3. Tabel sortabil cu anunțurile ---
-    st.subheader("Anunțuri monitorizate")
+    st.subheader("Tracked listings")
     st.caption(
-        "Apasă pe antetul oricărei coloane pentru sortare și selectează un rând "
-        "(sau alege din lista de mai jos) pentru analiza detaliată."
+        "Click any column header to sort and select a row "
+        "(or pick from the list below) for detailed analysis."
     )
 
     table_df = pd.DataFrame(
         {
-            "Titlu": filtered_df["titlu"],
-            "Marcă": filtered_df["marca"],
+            "Title": filtered_df["titlu"],
+            "Brand": filtered_df["marca"],
             "Model": filtered_df["model"],
-            "An": filtered_df["an_fabricatie"],
-            "Km": filtered_df["km"],
-            "Preț (EUR)": filtered_df["pret_eur"],
-            "Scădere preț": filtered_df["scadere_label"],
-            "Scădere (%)": filtered_df["scadere_pct"].where(filtered_df["are_scadere_pret"], None),
-            "Față de mediană (%)": filtered_df["diferenta_fata_de_mediana_pct"],
-            "Mediană piață (EUR)": filtered_df["mediana_piata_eur"],
-            "Combustibil": filtered_df["combustibil"],
-            "Cutie": filtered_df["cutie_viteze"],
-            "Oraș": filtered_df["oras"],
-            "Sursă": filtered_df["sursa"],
-            "Semnal km": filtered_df["semnal_km"],
+            "Year": filtered_df["an_fabricatie"],
+            "Mileage": filtered_df["km"],
+            "Price (EUR)": filtered_df["pret_eur"],
+            "Price drop": filtered_df["scadere_label"],
+            "Drop (%)": filtered_df["scadere_pct"].where(filtered_df["are_scadere_pret"], None),
+            "vs. Median (%)": filtered_df["diferenta_fata_de_mediana_pct"],
+            "Market median (EUR)": filtered_df["mediana_piata_eur"],
+            "Fuel": filtered_df["combustibil"].map(_display_fuel),
+            "Transmission": filtered_df["cutie_viteze"].map(_display_transmission),
+            "City": filtered_df["oras"],
+            "Source": filtered_df["sursa"],
+            "Mileage signal": filtered_df["semnal_km"].map(_display_km_signal),
         }
     )
 
@@ -598,12 +673,12 @@ def render_dashboard() -> None:
         on_select="rerun",
         selection_mode="single-row",
         column_config={
-            "An": st.column_config.NumberColumn(format="%d"),
-            "Km": st.column_config.NumberColumn(format="%,d km"),
-            "Preț (EUR)": st.column_config.NumberColumn(format="%,.0f €"),
-            "Scădere (%)": st.column_config.NumberColumn(format="-%.1f%%"),
-            "Față de mediană (%)": st.column_config.NumberColumn(format="%+.1f%%"),
-            "Mediană piață (EUR)": st.column_config.NumberColumn(format="%,.0f €"),
+            "Year": st.column_config.NumberColumn(format="%d"),
+            "Mileage": st.column_config.NumberColumn(format="%,d km"),
+            "Price (EUR)": st.column_config.NumberColumn(format="%,.0f €"),
+            "Drop (%)": st.column_config.NumberColumn(format="-%.1f%%"),
+            "vs. Median (%)": st.column_config.NumberColumn(format="%+.1f%%"),
+            "Market median (EUR)": st.column_config.NumberColumn(format="%,.0f €"),
         },
     )
 
@@ -623,7 +698,7 @@ def render_dashboard() -> None:
         selected_listing_id = int(filtered_df.iloc[selected_rows[0]]["listing_id"])
     else:
         selected_listing_id = st.selectbox(
-            "Selectează un anunț pentru analiză detaliată (sau dă click pe un rând din tabel):",
+            "Select a listing for detailed analysis (or click a row in the table):",
             options=options_ids,
             format_func=lambda lid: labels_by_id[lid],
         )
@@ -631,61 +706,61 @@ def render_dashboard() -> None:
     selected_row = filtered_df.loc[filtered_df["listing_id"] == selected_listing_id].iloc[0]
 
     st.divider()
-    st.subheader(f"Detaliu ofertă: {selected_row['titlu']}")
+    st.subheader(f"Listing details: {selected_row['titlu']}")
 
     info_cols = st.columns(5)
-    info_cols[0].metric("Preț curent", format_eur(selected_row["pret_eur"]))
+    info_cols[0].metric("Current price", format_eur(selected_row["pret_eur"]))
     info_cols[1].metric(
-        "Mediană piață",
+        "Market median",
         format_eur(selected_row["mediana_piata_eur"]),
         delta=(
-            f"{selected_row['diferenta_fata_de_mediana_pct']:+.1f}% față de mediană"
+            f"{selected_row['diferenta_fata_de_mediana_pct']:+.1f}% vs. median"
             if pd.notna(selected_row["diferenta_fata_de_mediana_pct"])
             else None
         ),
         delta_color="inverse",
     )
-    info_cols[2].metric("Kilometraj", format_km(selected_row["km"]))
+    info_cols[2].metric("Mileage", format_km(selected_row["km"]))
     info_cols[3].metric(
-        "Ultima scădere",
+        "Latest drop",
         selected_row["scadere_label"],
     )
-    info_cols[4].metric("Comparabile (±1 an)", f"{int(selected_row['numar_comparabile'])}")
+    info_cols[4].metric("Comparables (±1 yr)", f"{int(selected_row['numar_comparabile'])}")
 
     if pd.notna(selected_row["anomalie_km"]):
-        st.warning(f"Atenție — anomalie km detectată: {selected_row['motiv_anomalie']}")
+        st.warning(f"Warning — mileage anomaly detected: {selected_row['motiv_anomalie']}")
 
     if selected_row["url"]:
-        st.markdown(f"Link anunț: [{selected_row['url']}]({selected_row['url']})")
+        st.markdown(f"Listing URL: [{selected_row['url']}]({selected_row['url']})")
 
     chart_col1, chart_col2 = st.columns(2)
 
     with chart_col1:
-        st.markdown("**Evoluția prețului în timp (`price_history`)**")
+        st.markdown("**Price history over time (`price_history`)**")
         history_df = build_price_history_df(histories_by_id.get(selected_listing_id, []))
         if history_df.empty:
-            st.info("Nu există istoric de prețuri pentru acest anunț.")
+            st.info("No price history available for this listing.")
         else:
             st.altair_chart(create_price_history_chart(history_df), width="stretch")
             if len(history_df) == 1:
-                st.caption("Prețul nu s-a modificat încă (1 singură înregistrare în istoric).")
+                st.caption("Price has not changed yet (only 1 record in history).")
 
     with chart_col2:
         st.markdown(
-            f"**Km vs. preț — mașini similare ({selected_row['marca']} {selected_row['model']}, "
-            f"an {selected_row['an_fabricatie']} ±1)**"
+            f"**Mileage vs. price — comparable cars ({selected_row['marca']} {selected_row['model']}, "
+            f"year {selected_row['an_fabricatie']} ±1)**"
         )
         scatter_df, median_val = build_comparable_scatter_df(all_df, selected_listing_id, year_tolerance=1)
         if scatter_df.empty:
-            st.info("Nu există suficiente mașini similare cu km și preț valide pentru comparație.")
+            st.info("Not enough comparable cars with valid mileage and price for comparison.")
         else:
             st.altair_chart(
                 create_km_price_scatter_chart(scatter_df, median_price_eur=median_val),
                 width="stretch",
             )
             st.caption(
-                "Linia verde punctată indică mediana pieței. Un punct roșu jos-stânga "
-                "(preț sub mediană + km mai mici sau normali) semnalează o ofertă foarte bună."
+                "The dashed green line indicates the market median. A red diamond in the bottom-left "
+                "(below-median price + lower or normal mileage) signals a strong deal."
             )
 
 
